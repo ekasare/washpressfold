@@ -354,8 +354,18 @@ const TYPES = {
   ".webmanifest": "application/manifest+json", ".ico": "image/x-icon",
 };
 function serveStatic(req, res, url) {
-  let rel = decodeURIComponent(url.pathname);
-  if (rel === "/") rel = "/index.html";
+  let rel = decodeURIComponent(url.pathname).replace(/\/+$/, "") || "/";
+  const SHORT = { "/": "/index.html", "/admin": "/admin.html", "/staff": "/admin.html",
+    "/order": "/order.html", "/book": "/order.html", "/track": "/order.html", "/pay": "/order.html" };
+  if (SHORT[rel.toLowerCase()]) {
+    const target = SHORT[rel.toLowerCase()];
+    if (rel !== "/") { // redirect so relative links and the #track tab work
+      const hash = ["/track", "/pay"].includes(rel.toLowerCase()) ? "#track" : "";
+      res.writeHead(302, { Location: target + url.search + hash });
+      return res.end();
+    }
+    rel = target;
+  }
   const file = path.normalize(path.join(PUBLIC_DIR, rel));
   if (!file.startsWith(PUBLIC_DIR)) return send(res, 403, "Forbidden");
   fs.readFile(file, (err, data) => {
