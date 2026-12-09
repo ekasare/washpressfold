@@ -133,3 +133,4 @@ input:focus, select:focus, textarea:focus { outline: 3px solid rgba(32,191,214,.
 .momo span { font-size: .78rem; font-weight: 700; padding: 4px 10px; border-radius: 6px; }
 .hidden { display: none !important; }
 .demo-banner { background: #fff4d6; color: #8a6100; text-align: center; padding: 8px; font-size: .9rem; font-weight: 600; }
+.prices tr.grp td { background: #e6eff2; color: var(--blue); font-weight: 800; text-align: left !important; font-size: .9rem; text-transform: uppercase; letter-spacing: .5px; padding: 9px 18px; }

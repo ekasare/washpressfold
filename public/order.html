@@ -28,7 +28,7 @@
   <section id="v-book" style="padding:0">
     <div class="card">
       <h2 style="margin-top:0">Book a drop-off</h2>
-      <p class="note" style="margin-top:0">This is only an estimate. We weigh your clothes at the shop and text you the final price.</p>
+      <p class="note" style="margin-top:0">Pick your items and how many of each. This is an estimate. We count your items at the shop and confirm the final price.</p>
       <form id="bookForm">
         <label for="name">Your name</label>
         <input id="name" required autocomplete="name">
@@ -46,7 +46,7 @@
           <div id="ironBox" class="hidden">
             <label for="ironPcs" style="margin-top:10px">How many pieces to iron?</label>
             <input id="ironPcs" type="number" min="1" step="1" value="5" inputmode="numeric">
-            <p class="note" style="margin:6px 0 0">Shirts, trousers, dresses and so on. We count them at drop-off. You only pay for what we iron.</p>
+            <p class="note" style="margin:6px 0 0">We count them at drop-off. You only pay for what we iron.</p>
           </div>
         </div>
 
@@ -67,7 +67,7 @@
       <p style="margin:0">Your order code</p>
       <div class="code" id="bookedCode"></div>
       <p><strong>Drop-off at:</strong> Ohwim School Junction, Ohwim, Kumasi · <a href="tel:+233248320818">024 832 0818</a></p>
-      <p>Show this code when you drop off. We'll weigh your clothes and text you the final price, then you can pay here with Mobile Money.</p>
+      <p>Show this code when you drop off. We'll count your items, confirm the final price, then you can pay here with Mobile Money.</p>
       <button class="btn" onclick="openTrack(lastBooked)">Track this order</button>
       <p><a href="#" onclick="resetBook();return false">Book another</a></p>
     </div>
@@ -107,12 +107,17 @@ function show(v) {
 }
 
 // ----- booking -----
-function addItem(service = "wash_fold", qty = 3) {
+function itemOptions(selected) {
+  const groups = {};
+  for (const [k, s] of Object.entries(CFG.services)) (groups[s.group || "Items"] ||= []).push([k, s]);
+  return Object.entries(groups).map(([g, list]) => `<optgroup label="${esc(g)}">${list.map(([k, s]) =>
+    `<option value="${k}" ${k === selected ? "selected" : ""}>${esc(s.name)}: GH₵${s.price}</option>`).join("")}</optgroup>`).join("");
+}
+function addItem(service = Object.keys(CFG.services)[0], qty = 1) {
   const row = document.createElement("div");
   row.className = "item-row";
-  row.innerHTML = `<select>${Object.entries(CFG.services).map(([k, s]) =>
-      `<option value="${k}" ${k === service ? "selected" : ""}>${esc(s.name)} (GH₵${s.price}/${s.unit})</option>`).join("")}</select>
-    <input type="number" min="0.5" step="0.5" value="${qty}" aria-label="Quantity">
+  row.innerHTML = `<select aria-label="Item">${itemOptions(service)}</select>
+    <input type="number" min="1" step="1" value="${qty}" inputmode="numeric" aria-label="How many">
     <button type="button" class="x" aria-label="Remove">×</button>`;
   row.querySelector(".x").onclick = () => { row.remove(); calc(); };
   row.querySelectorAll("select,input").forEach(e => e.oninput = calc);
@@ -182,14 +187,14 @@ function renderOrder(o) {
   } else if (o.status === "cancelled") {
     pay = `<div class="msg err">This order was cancelled.</div>`;
   } else {
-    pay = `<div class="msg ok" style="background:#e6eff2;color:var(--blue)">Estimate: ${cedi(o.estimate)}. You can pay once we've weighed your clothes at drop-off.</div>`;
+    pay = `<div class="msg ok" style="background:#e6eff2;color:var(--blue)">Estimate: ${cedi(o.estimate)}. You can pay once we've counted your items at drop-off.</div>`;
   }
   $("result").innerHTML = `
     <div style="display:flex;justify-content:space-between;align-items:center">
       <div class="code" style="font-size:1.5rem">${esc(o.code)}</div>
       <span class="pill ${o.paid ? "paid" : "unpaid"}">${o.paid ? "Paid" : o.amountPaid > 0 ? "Balance due" : "Unpaid"}</span>
     </div>
-    <p style="margin:4px 0 0">${esc(o.name)}${o.express ? ' · <strong>Express</strong>' : ""}${o.weightKg ? ` · ${esc(o.weightKg)} kg` : ""}</p>
+    <p style="margin:4px 0 0">${esc(o.name)}${o.express ? ' · <strong>Express</strong>' : ""}</p>
     ${itemsList ? `<p class="note" style="margin:4px 0 0">${itemsList}</p>` : ""}
     <ul class="timeline">${steps}</ul>
     ${pay}`;

@@ -19,7 +19,7 @@ data/orders.json          Created automatically (order storage)
 
 **Drop-off-only flow**
 1. Customer books online (gets a code like `WPF-48213`), or staff create a walk-in order at the counter.
-2. Staff weigh the bag, count any **ironing** pieces, and save the **final price** in `/admin.html` (the price fills in automatically).
+2. Staff count the items (from the price list in `SERVICES` in `server.js`) and any **ironing** pieces, and save the **final price** in `/admin.html` (the price fills in automatically).
    Ironing is an optional add-on charged per piece (`IRONING` in `server.js`). If ironing is added after the customer has paid,
    staff raise the total and the customer pays only the **balance** (online or at the counter).
 3. Customer opens **Track & pay** and pays with **MTN MoMo, Telecel Cash, AirtelTigo Money or card** (via Paystack), or pays cash/MoMo at the counter and staff mark it paid.

@@ -123,22 +123,33 @@ function render() {
   $("list").innerHTML = list.length ? list.map(card).join("") : '<p class="note">No orders.</p>';
 }
 
-// Suggested price: weighed kg (or booked kg) × wash price + booked piece items + ironing pieces, × express
-function suggest(o, kg, ironPcs) {
-  let t = 0, bookedKg = 0;
-  for (const i of o.items || []) {
-    const s = CFG.services[i.service]; if (!s) continue;
-    if (s.unit === "kg") bookedKg += Number(i.qty) || 0; else t += s.price * (Number(i.qty) || 0);
-  }
-  const k = kg > 0 ? kg : bookedKg;
-  t += k * CFG.services.wash_fold.price + ironPcs * CFG.ironing.price;
+// Items editor + suggested price (items × list price + ironing pieces, × express)
+const DIRTY = new Set();
+function itemOptions(selected) {
+  const groups = {};
+  for (const [k, s] of Object.entries(CFG.services)) (groups[s.group || "Items"] ||= []).push([k, s]);
+  return Object.entries(groups).map(([g, list]) => `<optgroup label="${esc(g)}">${list.map(([k, s]) =>
+    `<option value="${k}" ${k === selected ? "selected" : ""}>${esc(s.name)}: GH₵${s.price}</option>`).join("")}</optgroup>`).join("");
+}
+function itemRow(code, service, qty) {
+  return `<div class="item-row"><select onchange="recalc('${code}')" aria-label="Item">${itemOptions(service)}</select>
+    <input type="number" min="1" step="1" value="${qty}" inputmode="numeric" oninput="recalc('${code}')" aria-label="How many">
+    <button type="button" class="x" onclick="this.parentElement.remove();recalc('${code}')" aria-label="Remove">×</button></div>`;
+}
+function addRow(code) { $("ie-" + code).insertAdjacentHTML("beforeend", itemRow(code, Object.keys(CFG.services)[0], 1)); recalc(code); }
+function readItems(code) {
+  return [...$("ie-" + code).querySelectorAll(".item-row")].map(r => ({
+    service: r.querySelector("select").value, qty: Math.floor(Number(r.querySelector("input").value) || 0) })).filter(i => i.qty > 0);
+}
+function suggest(o, items, ironPcs) {
+  let t = items.reduce((a, i) => a + (CFG.services[i.service]?.price || 0) * i.qty, 0) + ironPcs * CFG.ironing.price;
   if (o.express) t *= CFG.expressMultiplier;
   return Math.round(t * 100) / 100;
 }
 function recalc(code) {
+  DIRTY.add(code);
   const o = ORDERS.find(x => x.code === code);
-  const kg = Number($("w-" + code).value) || 0, ip = Number($("i-" + code).value) || 0;
-  $("a-" + code).value = suggest(o, kg, ip);
+  $("a-" + code).value = suggest(o, readItems(code), Number($("i-" + code).value) || 0);
 }
 
 function payPill(o) {
@@ -160,10 +171,14 @@ function card(o) {
     </div>
     <p class="note" style="margin:6px 0 0">${parts.join(", ") || "Walk-in"}${o.estimate ? " · est. " + cedi(o.estimate) : ""}${o.amountDue ? " · total " + cedi(o.amountDue) : ""}${o.dropOffDate ? " · drop-off " + esc(o.dropOffDate) : ""}${o.notes ? " · <em>" + esc(o.notes) + "</em>" : ""}</p>
     ${closed ? "" : `
+    <div style="margin-top:12px;max-width:560px">
+      <label style="margin:0 0 6px;font-size:.85rem">Items counted at drop-off</label>
+      <div id="ie-${o.code}">${(o.items || []).map(i => itemRow(o.code, i.service, i.qty)).join("")}</div>
+      <button type="button" class="btn ghost small" onclick="addRow('${o.code}')">+ Item</button>
+    </div>
     <div class="o-actions">
-      <div><label>Weight kg</label><input id="w-${o.code}" type="number" step="0.1" min="0" value="${o.weightKg ?? ""}" oninput="recalc('${o.code}')"></div>
       <div><label>Ironing pcs (+${cedi(CFG.ironing.price)})</label><input id="i-${o.code}" type="number" step="1" min="0" value="${o.ironingPieces || 0}" oninput="recalc('${o.code}')"></div>
-      <div><label>Total price GH₵</label><input id="a-${o.code}" type="number" step="0.5" min="0" value="${o.amountDue ?? ""}"></div>
+      <div><label>Total price GH₵</label><input id="a-${o.code}" type="number" step="0.5" min="0" value="${o.amountDue ?? ""}" oninput="DIRTY.add('${o.code}')"></div>
       <button class="btn small" onclick="setPrice('${o.code}')">${o.amountPaid > 0 ? "Save / add extra" : "Save price"}</button>
       ${o.balance > 0 ? `<button class="btn small gold" onclick="cash('${o.code}', ${o.balance})">Took ${cedi(o.balance)} at counter</button>` : ""}
       ${next ? `<button class="btn small" onclick="status('${o.code}','${next}')">Mark ${LABEL[next]}</button>` : ""}
@@ -174,12 +189,11 @@ function card(o) {
 }
 
 async function patch(code, body) {
-  try { await api("/api/admin/orders/" + code, { method: "PATCH", body: JSON.stringify(body) }); await load(); }
+  try { await api("/api/admin/orders/" + code, { method: "PATCH", body: JSON.stringify(body) }); DIRTY.delete(code); await load(); }
   catch (e) { alert(e.message); }
 }
 function setPrice(code) {
-  const body = { amountDue: Number($("a-" + code).value), ironingPieces: Number($("i-" + code).value) || 0 };
-  const w = $("w-" + code).value; if (w) body.weightKg = Number(w);
+  const body = { amountDue: Number($("a-" + code).value), ironingPieces: Number($("i-" + code).value) || 0, items: readItems(code) };
   const o = ORDERS.find(x => x.code === code);
   if (o.status === "booked") body.status = "received";
   if (o.amountPaid > 0 && body.amountDue > o.amountDue &&
@@ -212,7 +226,7 @@ $("q").oninput = render; $("f").onchange = render;
   }
   if (CFG.demo) $("demo").classList.remove("hidden");
   if (PIN) load().catch(() => {});
-  setInterval(() => { if (PIN && !document.hidden) load().catch(() => {}); }, 30000);
+  setInterval(() => { if (PIN && !document.hidden && !DIRTY.size && !document.activeElement?.closest?.("#list")) load().catch(() => {}); }, 30000);
 })();
 </script>
 </body>

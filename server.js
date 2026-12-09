@@ -38,15 +38,43 @@ function pinFailed(ip) {
 const PUBLIC_DIR = path.join(__dirname, "public");
 const DATA_FILE = process.env.DATA_FILE || path.join(__dirname, "data", "orders.json");
 
-// Prices in GH₵. Edit to match your shop. Per-kg items are weighed at drop-off.
+// Price list in GH₵ per item (wash and fold). Staff count items at drop-off.
+const SHIRTS = "Shirts & tops", TROUSERS = "Trousers", DRESSES = "Dresses & traditional wear", BEDDING = "Bedding";
 const SERVICES = {
-  wash_fold: { name: "Wash & Fold", unit: "kg", price: 15 },
-  duvet: { name: "Duvet / Comforter", unit: "piece", price: 60 },
-  bedsheet: { name: "Bedsheet set", unit: "set", price: 25 },
-  iron_only: { name: "Ironing only (already clean)", unit: "piece", price: 5 },
+  white_dress_shirt: { group: SHIRTS, name: "White Dress Shirt", unit: "piece", price: 13 },
+  colour_shirt: { group: SHIRTS, name: "Colour Shirt (Dress)", unit: "piece", price: 12 },
+  polo: { group: SHIRTS, name: "Lacoste / Polo Shirt", unit: "piece", price: 11 },
+  tshirt: { group: SHIRTS, name: "T-Shirt and Round Neck", unit: "piece", price: 8 },
+  wax_shirt: { group: SHIRTS, name: "Wax Print Shirt", unit: "piece", price: 12 },
+  white_jumper: { group: SHIRTS, name: "White Jumper", unit: "piece", price: 25 },
+  colour_jumper: { group: SHIRTS, name: "Colour Jumper", unit: "piece", price: 22 },
+  jeans_khaki_trousers: { group: TROUSERS, name: "Jeans / Khaki Trousers", unit: "piece", price: 18 },
+  trousers_jeans: { group: TROUSERS, name: "Trousers and Jeans Pants", unit: "piece", price: 18 },
+  jeans_khaki: { group: TROUSERS, name: "Jeans / Khaki", unit: "piece", price: 14 },
+  kaba_slit: { group: DRESSES, name: "Black and White Kaba and Slit", unit: "piece", price: 26 },
+  kente_bw: { group: DRESSES, name: "Kente Black and White", unit: "piece", price: 50 },
+  kente_colour: { group: DRESSES, name: "Kente Colour", unit: "piece", price: 50 },
+  wax_dress: { group: DRESSES, name: "Wax Print Dress", unit: "piece", price: 20 },
+  kaftan_white: { group: DRESSES, name: "Kaftan White", unit: "piece", price: 15 },
+  kaftan_coloured: { group: DRESSES, name: "Kaftan Coloured", unit: "piece", price: 14 },
+  dress_short: { group: DRESSES, name: "Ladies Dress (Short)", unit: "piece", price: 22 },
+  dress_long: { group: DRESSES, name: "Ladies Dress (Long)", unit: "piece", price: 25 },
+  duvet_case: { group: BEDDING, name: "Duvet Big and Case", unit: "piece", price: 90 },
+  duvet_case_sheet: { group: BEDDING, name: "Duvet Big, Case + Sheet", unit: "set", price: 90 },
+  duvet_white: { group: BEDDING, name: "Duvet Big White Cream", unit: "piece", price: 100 },
+  duvet_mix: { group: BEDDING, name: "Duvet Mix-Colour (Big Size)", unit: "piece", price: 90 },
+  sheet_king: { group: BEDDING, name: "Bed Sheet King Size", unit: "piece", price: 30 },
+  sheet_queen: { group: BEDDING, name: "Bed Sheet Queen Size", unit: "piece", price: 25 },
 };
-// Optional add-on: ironing of washed clothes, charged per piece on top of the wash.
+// Optional add-on: ironing/pressing of washed clothes, charged per piece on top of the wash.
 const IRONING = { name: "Ironing (optional add-on)", unit: "piece", price: 5 };
+
+function cleanItems(list) {
+  return Array.isArray(list)
+    ? list.filter(i => SERVICES[i.service] && Math.floor(Number(i.qty)) > 0)
+        .map(i => ({ service: i.service, qty: Math.min(1000, Math.floor(Number(i.qty))) }))
+    : [];
+}
 const EXPRESS_MULTIPLIER = 1.5; // same-day, applies to the whole order
 const STATUSES = ["booked", "received", "washing", "ready", "collected", "cancelled"];
 
@@ -176,10 +204,7 @@ async function api(req, res, url) {
     if (!b) return send(res, 400, { error: "Invalid JSON" });
     const name = String(b.name || "").trim().slice(0, 80);
     const phone = normPhone(b.phone);
-    const items = Array.isArray(b.items)
-      ? b.items.filter(i => SERVICES[i.service] && Number(i.qty) > 0)
-          .map(i => ({ service: i.service, qty: Math.min(1000, Number(i.qty)) }))
-      : [];
+    const items = cleanItems(b.items);
     const ironingPieces = pieces(b.ironingPieces);
     if (!name) return send(res, 400, { error: "Please enter your name" });
     if (!validPhone(phone)) return send(res, 400, { error: "Enter a valid Ghana phone number, e.g. 024 123 4567" });
@@ -196,7 +221,7 @@ async function api(req, res, url) {
       dropOffDate: String(b.dropOffDate || "").slice(0, 10),
       notes: String(b.notes || "").slice(0, 500),
       estimate: estimate(items, ironingPieces, !!b.express),
-      amountDue: null, // set by staff after weighing
+      amountDue: null, // confirmed by staff after counting items at drop-off
       amountPaid: 0,
       payments: [],
       status: "booked",
@@ -225,7 +250,7 @@ async function api(req, res, url) {
     const orders = loadOrders();
     const o = orders.find(x => x.code === String(b.code || "").toUpperCase() && x.phone === normPhone(b.phone));
     if (!o) return send(res, 404, { error: "Order not found" });
-    if (!(o.amountDue > 0)) return send(res, 400, { error: "Your final price is set after we weigh your clothes at drop-off" });
+    if (!(o.amountDue > 0)) return send(res, 400, { error: "We confirm your final price after counting your items at drop-off" });
     const amount = balance(o);
     if (!(amount > 0)) return send(res, 400, { error: "Nothing to pay. This order is fully paid" });
     if (NO_KEY && !DEMO) return send(res, 503, { error: "Online payment isn't available yet. Please pay with MoMo or cash at the counter." });
@@ -294,7 +319,7 @@ async function api(req, res, url) {
       const now = new Date().toISOString();
       const o = {
         code: newCode(orders), name: String(b.name).slice(0, 80), phone, email: "",
-        items: [], ironingPieces: pieces(b.ironingPieces), express: !!b.express,
+        items: cleanItems(b.items), ironingPieces: pieces(b.ironingPieces), express: !!b.express,
         dropOffDate: now.slice(0, 10), notes: String(b.notes || "").slice(0, 500),
         estimate: null, amountDue: b.amountDue ? money(b.amountDue) : null, amountPaid: 0, payments: [],
         status: "received", paid: false, createdAt: now,
@@ -312,7 +337,13 @@ async function api(req, res, url) {
       const o = orders.find(x => x.code === m[1]);
       if (!o) return send(res, 404, { error: "Order not found" });
       const now = new Date().toISOString();
-      if (b.weightKg !== undefined && b.weightKg !== null && b.weightKg !== "") o.weightKg = money(b.weightKg);
+      if (Array.isArray(b.items)) {
+        const items = cleanItems(b.items);
+        if (JSON.stringify(items) !== JSON.stringify(o.items || [])) {
+          o.items = items;
+          o.history.push({ at: now, event: "items counted: " + items.map(i => `${SERVICES[i.service].name} × ${i.qty}`).join(", ") });
+        }
+      }
       if (b.ironingPieces !== undefined && pieces(b.ironingPieces) !== o.ironingPieces) {
         o.ironingPieces = pieces(b.ironingPieces);
         o.history.push({ at: now, event: `ironing: ${o.ironingPieces} pcs` });
