@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Book &amp; Pay | Wash Press and Fold Laundromat</title>
+  <meta name="theme-color" content="#0b4f6c">
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="demo" class="demo-banner hidden">Demo mode: payments are simulated. Add your Paystack key to take real payments.</div>
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="index.html"><img src="logo.svg" alt="" width="34" height="34"> Wash Press and Fold</a>
+    <nav class="nav"><a href="index.html">Home</a></nav>
+  </div>
+</header>
+
+<main class="app">
+  <div class="tabs">
+    <button id="t-book" class="on" onclick="show('book')">Book a drop-off</button>
+    <button id="t-track" onclick="show('track')">Track &amp; pay</button>
+  </div>
+
+  <!-- BOOK -->
+  <section id="v-book" style="padding:0">
+    <div class="card">
+      <h2 style="margin-top:0">Book a drop-off</h2>
+      <p class="note" style="margin-top:0">This is only an estimate. We weigh your clothes at the shop and text you the final price.</p>
+      <form id="bookForm">
+        <label for="name">Your name</label>
+        <input id="name" required autocomplete="name">
+        <label for="phone">Phone (MoMo number)</label>
+        <input id="phone" required inputmode="tel" placeholder="024 123 4567" autocomplete="tel">
+        <label for="email">Email <span class="note">(optional, for receipts)</span></label>
+        <input id="email" type="email" autocomplete="email">
+
+        <label>What are you bringing?</label>
+        <div id="items"></div>
+        <button type="button" class="btn ghost small" onclick="addItem()">+ Add item</button>
+
+        <div class="card" style="padding:14px;margin-top:16px;background:#f6fafb">
+          <label class="check" style="margin-top:0"><input type="checkbox" id="iron"> <span>Add ironing (optional, +GH₵<span id="ironPrice">5</span> per piece)</span></label>
+          <div id="ironBox" class="hidden">
+            <label for="ironPcs" style="margin-top:10px">How many pieces to iron?</label>
+            <input id="ironPcs" type="number" min="1" step="1" value="5" inputmode="numeric">
+            <p class="note" style="margin:6px 0 0">Shirts, trousers, dresses and so on. We count them at drop-off. You only pay for what we iron.</p>
+          </div>
+        </div>
+
+        <label class="check"><input type="checkbox" id="express"> <span>Express, same day (+<span id="xp">50</span>%)</span></label>
+
+        <label for="date">Drop-off date</label>
+        <input id="date" type="date">
+        <label for="notes">Notes <span class="note">(stains, delicate items...)</span></label>
+        <textarea id="notes" rows="2"></textarea>
+
+        <div class="total"><span>Estimate</span><span id="est">GH₵0.00</span></div>
+        <div id="bookMsg"></div>
+        <button class="btn gold" style="width:100%" id="bookBtn">Get my order code</button>
+      </form>
+    </div>
+
+    <div id="booked" class="card hidden" style="text-align:center">
+      <p style="margin:0">Your order code</p>
+      <div class="code" id="bookedCode"></div>
+      <p>Show this code when you drop off. We'll weigh your clothes and text you the final price, then you can pay here with Mobile Money.</p>
+      <button class="btn" onclick="openTrack(lastBooked)">Track this order</button>
+      <p><a href="#" onclick="resetBook();return false">Book another</a></p>
+    </div>
+  </section>
+
+  <!-- TRACK -->
+  <section id="v-track" class="hidden" style="padding:0">
+    <div class="card">
+      <h2 style="margin-top:0">Track &amp; pay</h2>
+      <form id="trackForm">
+        <div class="row">
+          <div><label for="tcode">Order code</label><input id="tcode" placeholder="WPF-12345" required></div>
+          <div><label for="tphone">Phone</label><input id="tphone" inputmode="tel" placeholder="024 123 4567" required></div>
+        </div>
+        <div id="trackMsg"></div>
+        <button class="btn" style="width:100%;margin-top:16px">Find my order</button>
+      </form>
+    </div>
+
+    <div id="result" class="card hidden" style="margin-top:16px"></div>
+  </section>
+</main>
+
+<script>
+let CFG = null, lastBooked = null;
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const cedi = n => "GH₵" + Number(n || 0).toFixed(2);
+const msg = (el, text, kind = "err") => { $(el).innerHTML = text ? `<div class="msg ${kind}">${esc(text)}</div>` : ""; };
+
+function show(v) {
+  $("v-book").classList.toggle("hidden", v !== "book");
+  $("v-track").classList.toggle("hidden", v !== "track");
+  $("t-book").classList.toggle("on", v === "book");
+  $("t-track").classList.toggle("on", v === "track");
+  history.replaceState(null, "", v === "track" ? "#track" : "#");
+}
+
+// ----- booking -----
+function addItem(service = "wash_fold", qty = 3) {
+  const row = document.createElement("div");
+  row.className = "item-row";
+  row.innerHTML = `<select>${Object.entries(CFG.services).map(([k, s]) =>
+      `<option value="${k}" ${k === service ? "selected" : ""}>${esc(s.name)} (GH₵${s.price}/${s.unit})</option>`).join("")}</select>
+    <input type="number" min="0.5" step="0.5" value="${qty}" aria-label="Quantity">
+    <button type="button" class="x" aria-label="Remove">×</button>`;
+  row.querySelector(".x").onclick = () => { row.remove(); calc(); };
+  row.querySelectorAll("select,input").forEach(e => e.oninput = calc);
+  $("items").appendChild(row);
+  calc();
+}
+function items() {
+  return [...document.querySelectorAll("#items .item-row")].map(r => ({
+    service: r.querySelector("select").value, qty: Number(r.querySelector("input").value) }));
+}
+function ironPcs() { return $("iron").checked ? Math.max(0, Math.floor(Number($("ironPcs").value) || 0)) : 0; }
+function calc() {
+  let t = items().reduce((a, i) => a + (CFG.services[i.service]?.price || 0) * (i.qty || 0), 0);
+  t += ironPcs() * CFG.ironing.price;
+  if ($("express").checked) t *= CFG.expressMultiplier;
+  $("est").textContent = cedi(t);
+}
+$("express").onchange = calc;
+$("iron").onchange = () => { $("ironBox").classList.toggle("hidden", !$("iron").checked); calc(); };
+$("ironPcs").oninput = calc;
+
+$("bookForm").onsubmit = async e => {
+  e.preventDefault();
+  msg("bookMsg", "");
+  $("bookBtn").disabled = true;
+  try {
+    const r = await fetch("/api/orders", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: $("name").value, phone: $("phone").value, email: $("email").value,
+        items: items(), ironingPieces: ironPcs(), express: $("express").checked, dropOffDate: $("date").value, notes: $("notes").value }) });
+    const d = await r.json();
+    if (!r.ok) return msg("bookMsg", d.error);
+    lastBooked = { code: d.code, phone: d.phone };
+    localStorage.setItem("wpf_last", JSON.stringify(lastBooked));
+    $("bookedCode").textContent = d.code;
+    $("bookForm").parentElement.classList.add("hidden");
+    $("booked").classList.remove("hidden");
+  } catch { msg("bookMsg", "Couldn't connect. Check your internet and try again."); }
+  finally { $("bookBtn").disabled = false; }
+};
+function resetBook() {
+  $("bookForm").reset(); $("items").innerHTML = ""; $("ironBox").classList.add("hidden"); addItem();
+  $("booked").classList.add("hidden"); $("bookForm").parentElement.classList.remove("hidden");
+}
+
+// ----- tracking & payment -----
+const STEPS = [["booked","Booked"],["received","Dropped off"],["washing","Washing"],["ready","Ready"],["collected","Collected"]];
+
+function renderOrder(o) {
+  const idx = STEPS.findIndex(s => s[0] === o.status);
+  const steps = STEPS.map((s, i) => `<li class="${i <= idx ? "done" : ""}"><span></span>${s[1]}</li>`).join("");
+  const parts = (o.items || []).map(i => `${esc(CFG.services[i.service]?.name || i.service)} × ${esc(i.qty)}`);
+  if (o.ironingPieces > 0) parts.push(`Ironing × ${esc(o.ironingPieces)} pcs`);
+  const itemsList = parts.join(", ");
+  let pay;
+  if (o.paid && o.balance === 0) {
+    pay = `<div class="msg ok">Paid in full: ${cedi(o.amountPaid)}. Thank you! ${o.status === "ready" ? "Your clothes are ready to collect." : ""}</div>`;
+  } else if (o.amountDue > 0) {
+    const extra = o.amountPaid > 0;
+    pay = `${extra ? `<div class="msg" style="background:#fff4d6;color:#8a6100">An extra charge was added (for example, ironing). Please pay the balance.</div>
+      <div class="row" style="justify-content:space-between"><span>Order total</span><span style="text-align:right">${cedi(o.amountDue)}</span></div>
+      <div class="row" style="justify-content:space-between"><span>Already paid</span><span style="text-align:right">− ${cedi(o.amountPaid)}</span></div>` : ""}
+      <div class="total"><span>${extra ? "Balance due" : "Amount due"}</span><span>${cedi(o.balance)}</span></div>
+      <div class="momo"><span style="background:#ffcc00">MTN MoMo</span><span style="background:#e4002b;color:#fff">Telecel Cash</span><span style="background:#0055a5;color:#fff">AirtelTigo Money</span><span style="background:#e6eff2">Card</span></div>
+      <div id="payMsg"></div>
+      <button class="btn gold" style="width:100%;margin-top:10px" id="payBtn">Pay ${cedi(o.balance)} with Mobile Money</button>
+      <p class="note">You'll get a prompt on your phone to approve with your MoMo PIN.</p>`;
+  } else if (o.status === "cancelled") {
+    pay = `<div class="msg err">This order was cancelled.</div>`;
+  } else {
+    pay = `<div class="msg ok" style="background:#e6eff2;color:var(--blue)">Estimate: ${cedi(o.estimate)}. You can pay once we've weighed your clothes at drop-off.</div>`;
+  }
+  $("result").innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:center">
+      <div class="code" style="font-size:1.5rem">${esc(o.code)}</div>
+      <span class="pill ${o.paid ? "paid" : "unpaid"}">${o.paid ? "Paid" : o.amountPaid > 0 ? "Balance due" : "Unpaid"}</span>
+    </div>
+    <p style="margin:4px 0 0">${esc(o.name)}${o.express ? ' · <strong>Express</strong>' : ""}${o.weightKg ? ` · ${esc(o.weightKg)} kg` : ""}</p>
+    ${itemsList ? `<p class="note" style="margin:4px 0 0">${itemsList}</p>` : ""}
+    <ul class="timeline">${steps}</ul>
+    ${pay}`;
+  $("result").classList.remove("hidden");
+  if ($("payBtn")) $("payBtn").onclick = () => startPay(o);
+}
+
+async function startPay(o) {
+  $("payBtn").disabled = true;
+  msg("payMsg", "");
+  try {
+    const r = await fetch("/api/pay", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ code: o.code, phone: o.phone }) });
+    const d = await r.json();
+    if (!r.ok) { $("payBtn").disabled = false; return msg("payMsg", d.error); }
+    location.href = d.url; // Paystack checkout (or demo)
+  } catch { $("payBtn").disabled = false; msg("payMsg", "Couldn't connect. Check your internet and try again."); }
+}
+
+async function track(code, phone) {
+  msg("trackMsg", "");
+  try {
+    const r = await fetch(`/api/track?code=${encodeURIComponent(code)}&phone=${encodeURIComponent(phone)}`);
+    const d = await r.json();
+    if (!r.ok) { $("result").classList.add("hidden"); return msg("trackMsg", d.error); }
+    localStorage.setItem("wpf_last", JSON.stringify({ code: d.code, phone: d.phone }));
+    renderOrder(d);
+  } catch { msg("trackMsg", "Couldn't connect. Check your internet and try again."); }
+}
+$("trackForm").onsubmit = e => { e.preventDefault(); track($("tcode").value.trim(), $("tphone").value.trim()); };
+function openTrack(o) { show("track"); $("tcode").value = o.code; $("tphone").value = o.phone; track(o.code, o.phone); }
+
+function noServer() {
+  document.querySelector("main").innerHTML = `<div class="card"><h2 style="margin-top:0">The app server isn't running</h2>
+    <p>Booking and payments need the Wash Press and Fold server. Double-click <strong>start.bat</strong> in the Laundromat folder,
+    then use the browser tab it opens (<a href="http://localhost:3000/order.html">http://localhost:3000/order.html</a>).</p>
+    <p class="note">Opening the .html file directly won't work for this page.</p></div>`;
+}
+
+// ----- start -----
+(async function init() {
+  try { CFG = await (await fetch("/api/config")).json(); }
+  catch { return noServer(); }
+  if (CFG.demo) $("demo").classList.remove("hidden");
+  $("xp").textContent = Math.round((CFG.expressMultiplier - 1) * 100);
+  $("ironPrice").textContent = CFG.ironing.price;
+  $("date").valueAsDate = new Date();
+  addItem();
+
+  const q = new URLSearchParams(location.search);
+  const ref = q.get("ref") || q.get("reference");
+  if (ref) {
+    show("track");
+    const r = await fetch(`/api/verify?ref=${encodeURIComponent(ref)}${q.get("demo") ? "&demo=1" : ""}`);
+    const d = await r.json();
+    history.replaceState(null, "", "order.html#track");
+    if (!r.ok) return msg("trackMsg", d.error);
+    $("tcode").value = d.code; $("tphone").value = d.phone;
+    renderOrder(d);
+    if (!d.paid) msg("trackMsg", "We haven't received your payment yet. If you approved it on your phone, wait a minute and tap Find my order.", "err");
+    return;
+  }
+  const last = JSON.parse(localStorage.getItem("wpf_last") || "null");
+  if (last) { $("tcode").value = last.code; $("tphone").value = last.phone; }
+  if (location.hash === "#track") show("track");
+})();
+</script>
+</body>
+</html>

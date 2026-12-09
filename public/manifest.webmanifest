@@ -1,0 +1,12 @@
+{
+  "name": "Wash Press and Fold Laundromat",
+  "short_name": "Wash Press Fold",
+  "description": "Drop off your laundry, track it and pay with Mobile Money.",
+  "start_url": "/order.html",
+  "display": "standalone",
+  "background_color": "#f6fafb",
+  "theme_color": "#0b4f6c",
+  "icons": [
+    { "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}

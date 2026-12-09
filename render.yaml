@@ -1,0 +1,23 @@
+# Render.com blueprint: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: wash-press-and-fold
+    runtime: node
+    plan: starter            # paid plan needed for the disk below (keeps orders safe)
+    region: frankfurt        # closest Render region to Ghana
+    buildCommand: "echo no build needed"
+    startCommand: node server.js
+    healthCheckPath: /api/config
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATA_FILE
+        value: /var/data/orders.json
+      - key: ADMIN_PIN          # staff PIN, at least 6 characters; you type it in when deploying
+        sync: false
+      - key: PAYSTACK_SECRET_KEY  # optional; without it customers pay at the counter
+        sync: false
+    disk:
+      name: orders
+      mountPath: /var/data
+      sizeGB: 1

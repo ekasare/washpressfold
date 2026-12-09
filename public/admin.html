@@ -1,0 +1,219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex">
+  <title>Staff | Wash Press and Fold</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    .app { max-width: 980px; }
+    .orders { display: grid; gap: 12px; }
+    .o-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .o-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: end; margin-top: 12px; }
+    .o-actions > div { flex: 1; min-width: 120px; }
+    .o-actions label { margin: 0 0 4px; font-size: .85rem; }
+    .filters { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 14px; }
+    .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .stats .card { padding: 14px; }
+    .stats b { display: block; font-size: 1.5rem; color: var(--blue); }
+  </style>
+</head>
+<body>
+<div id="demo" class="demo-banner hidden">Demo mode: online payments are simulated.</div>
+<header class="top"><div class="wrap">
+  <a class="brand" href="index.html"><img src="logo.svg" alt="" width="34" height="34"> Wash Press and Fold · Staff</a>
+  <nav class="nav"><a href="#" id="logout" class="hidden">Lock</a></nav>
+</div></header>
+
+<main class="app">
+  <form id="login" class="card" style="max-width:360px;margin:40px auto">
+    <h2 style="margin-top:0">Staff login</h2>
+    <label for="pin">PIN</label>
+    <input id="pin" type="password" inputmode="numeric" autocomplete="current-password" required>
+    <div id="loginMsg"></div>
+    <button class="btn" style="width:100%;margin-top:14px">Unlock</button>
+  </form>
+
+  <div id="dash" class="hidden">
+    <div class="stats">
+      <div class="card">Today's paid<b id="sToday">GH₵0</b></div>
+      <div class="card">In progress<b id="sOpen">0</b></div>
+      <div class="card">Ready, waiting<b id="sReady">0</b></div>
+      <div class="card">Unpaid<b id="sUnpaid">0</b></div>
+    </div>
+
+    <details class="card" style="margin-bottom:16px">
+      <summary style="font-weight:700;cursor:pointer">+ Walk-in drop-off</summary>
+      <form id="walkin">
+        <div class="row">
+          <div><label>Name</label><input id="wName" required></div>
+          <div><label>Phone</label><input id="wPhone" inputmode="tel" required></div>
+        </div>
+        <div class="row">
+          <div><label>Final price GH₵ (optional)</label><input id="wAmt" type="number" step="0.5" min="0"></div>
+          <div><label>Ironing pieces</label><input id="wIron" type="number" step="1" min="0" value="0"></div>
+          <div><label class="check" style="margin-top:38px"><input type="checkbox" id="wExp"> Express</label></div>
+        </div>
+        <label>Notes</label><input id="wNotes">
+        <div id="wMsg"></div>
+        <button class="btn" style="margin-top:12px">Create order</button>
+      </form>
+    </details>
+
+    <div class="filters">
+      <input id="q" placeholder="Search code, name or phone" style="flex:2;min-width:200px">
+      <select id="f" style="flex:1;min-width:150px">
+        <option value="open">Open orders</option>
+        <option value="all">All</option>
+        <option value="booked">Booked</option>
+        <option value="received">Dropped off</option>
+        <option value="washing">Washing</option>
+        <option value="ready">Ready</option>
+        <option value="collected">Collected</option>
+      </select>
+      <button class="btn ghost small" onclick="load()">Refresh</button>
+    </div>
+    <div id="list" class="orders"></div>
+  </div>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[c]));
+const cedi = n => "GH₵" + Number(n || 0).toFixed(2);
+let PIN = sessionStorage.getItem("wpf_pin") || "", ORDERS = [], CFG = null;
+const LABEL = { booked: "Booked", received: "Dropped off", washing: "Washing", ready: "Ready", collected: "Collected", cancelled: "Cancelled" };
+const NEXT = { booked: "received", received: "washing", washing: "ready" };
+
+async function api(path, opts = {}) {
+  const r = await fetch(path, { ...opts, headers: { "Content-Type": "application/json", "x-admin-pin": PIN } });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401) { lock(); throw new Error(d.error || "Locked"); }
+  if (!r.ok) throw new Error(d.error || "Error");
+  return d;
+}
+function lock() { PIN = ""; sessionStorage.removeItem("wpf_pin"); $("dash").classList.add("hidden"); $("login").classList.remove("hidden"); $("logout").classList.add("hidden"); }
+
+$("login").onsubmit = async e => {
+  e.preventDefault(); PIN = $("pin").value;
+  try { await load(); sessionStorage.setItem("wpf_pin", PIN); }
+  catch (err) { $("loginMsg").innerHTML = '<div class="msg err">' + esc(err.message === "Locked" ? "Wrong PIN" : err.message) + '</div>'; }
+};
+$("logout").onclick = e => { e.preventDefault(); lock(); };
+
+async function load() {
+  ORDERS = await api("/api/admin/orders");
+  $("login").classList.add("hidden"); $("dash").classList.remove("hidden"); $("logout").classList.remove("hidden");
+  render();
+}
+
+function render() {
+  const today = new Date().toISOString().slice(0, 10);
+  $("sToday").textContent = cedi(ORDERS.flatMap(o => o.payments || []).filter(p => (p.at || "").startsWith(today)).reduce((a, p) => a + (p.amount || 0), 0));
+  $("sOpen").textContent = ORDERS.filter(o => ["received", "washing"].includes(o.status)).length;
+  $("sReady").textContent = ORDERS.filter(o => o.status === "ready").length;
+  $("sUnpaid").textContent = ORDERS.filter(o => !o.paid && !["cancelled", "booked"].includes(o.status)).length;
+
+  const q = $("q").value.trim().toLowerCase(), f = $("f").value;
+  const list = ORDERS.filter(o =>
+    (f === "all" || (f === "open" ? !["collected", "cancelled"].includes(o.status) : o.status === f)) &&
+    (!q || [o.code, o.name, o.phone].some(v => String(v).toLowerCase().includes(q))));
+  $("list").innerHTML = list.length ? list.map(card).join("") : '<p class="note">No orders.</p>';
+}
+
+// Suggested price: weighed kg (or booked kg) × wash price + booked piece items + ironing pieces, × express
+function suggest(o, kg, ironPcs) {
+  let t = 0, bookedKg = 0;
+  for (const i of o.items || []) {
+    const s = CFG.services[i.service]; if (!s) continue;
+    if (s.unit === "kg") bookedKg += Number(i.qty) || 0; else t += s.price * (Number(i.qty) || 0);
+  }
+  const k = kg > 0 ? kg : bookedKg;
+  t += k * CFG.services.wash_fold.price + ironPcs * CFG.ironing.price;
+  if (o.express) t *= CFG.expressMultiplier;
+  return Math.round(t * 100) / 100;
+}
+function recalc(code) {
+  const o = ORDERS.find(x => x.code === code);
+  const kg = Number($("w-" + code).value) || 0, ip = Number($("i-" + code).value) || 0;
+  $("a-" + code).value = suggest(o, kg, ip);
+}
+
+function payPill(o) {
+  if (o.paid) return `<span class="pill paid">Paid ${cedi(o.amountPaid)}</span>`;
+  if (o.amountPaid > 0) return `<span class="pill unpaid">Balance ${cedi(o.balance)} (paid ${cedi(o.amountPaid)})</span>`;
+  return `<span class="pill unpaid">Unpaid</span>`;
+}
+
+function card(o) {
+  const parts = (o.items || []).map(i => `${esc(CFG.services[i.service]?.name || i.service)} × ${esc(i.qty)}`);
+  if (o.ironingPieces > 0) parts.push(`<strong>Ironing × ${esc(o.ironingPieces)} pcs</strong>`);
+  const next = NEXT[o.status];
+  const closed = ["collected", "cancelled"].includes(o.status);
+  return `<div class="card">
+    <div class="o-head">
+      <div><strong style="font-size:1.15rem">${esc(o.code)}</strong> · ${esc(o.name)} · <a href="tel:${esc(o.phone)}">${esc(o.phone)}</a>
+        ${o.express ? '<span class="pill" style="background:#fff4d6;color:#8a6100">Express</span>' : ""}</div>
+      <div><span class="pill">${LABEL[o.status]}</span> ${payPill(o)}</div>
+    </div>
+    <p class="note" style="margin:6px 0 0">${parts.join(", ") || "Walk-in"}${o.estimate ? " · est. " + cedi(o.estimate) : ""}${o.amountDue ? " · total " + cedi(o.amountDue) : ""}${o.dropOffDate ? " · drop-off " + esc(o.dropOffDate) : ""}${o.notes ? " · <em>" + esc(o.notes) + "</em>" : ""}</p>
+    ${closed ? "" : `
+    <div class="o-actions">
+      <div><label>Weight kg</label><input id="w-${o.code}" type="number" step="0.1" min="0" value="${o.weightKg ?? ""}" oninput="recalc('${o.code}')"></div>
+      <div><label>Ironing pcs (+${cedi(CFG.ironing.price)})</label><input id="i-${o.code}" type="number" step="1" min="0" value="${o.ironingPieces || 0}" oninput="recalc('${o.code}')"></div>
+      <div><label>Total price GH₵</label><input id="a-${o.code}" type="number" step="0.5" min="0" value="${o.amountDue ?? ""}"></div>
+      <button class="btn small" onclick="setPrice('${o.code}')">${o.amountPaid > 0 ? "Save / add extra" : "Save price"}</button>
+      ${o.balance > 0 ? `<button class="btn small gold" onclick="cash('${o.code}', ${o.balance})">Took ${cedi(o.balance)} at counter</button>` : ""}
+      ${next ? `<button class="btn small" onclick="status('${o.code}','${next}')">Mark ${LABEL[next]}</button>` : ""}
+      ${o.status === "ready" ? `<button class="btn small gold" onclick="status('${o.code}','collected')" ${o.paid ? "" : "disabled title='Take full payment first'"}>Mark Collected</button>` : ""}
+      ${o.amountPaid > 0 ? "" : `<button class="btn small ghost" onclick="if(confirm('Cancel ${o.code}?'))status('${o.code}','cancelled')">Cancel</button>`}
+    </div>`}
+  </div>`;
+}
+
+async function patch(code, body) {
+  try { await api("/api/admin/orders/" + code, { method: "PATCH", body: JSON.stringify(body) }); await load(); }
+  catch (e) { alert(e.message); }
+}
+function setPrice(code) {
+  const body = { amountDue: Number($("a-" + code).value), ironingPieces: Number($("i-" + code).value) || 0 };
+  const w = $("w-" + code).value; if (w) body.weightKg = Number(w);
+  const o = ORDERS.find(x => x.code === code);
+  if (o.status === "booked") body.status = "received";
+  if (o.amountPaid > 0 && body.amountDue > o.amountDue &&
+      !confirm(`Customer already paid ${cedi(o.amountPaid)}. Add an extra ${cedi(body.amountDue - o.amountPaid)} to pay?`)) return;
+  patch(code, body);
+}
+function status(code, s) { patch(code, { status: s }); }
+function cash(code, amt) { if (confirm(`Confirm ${cedi(amt)} received at the counter (cash or MoMo) for ${code}?`)) patch(code, { cashPaid: true }); }
+
+$("walkin").onsubmit = async e => {
+  e.preventDefault();
+  try {
+    const o = await api("/api/admin/orders", { method: "POST", body: JSON.stringify({
+      name: $("wName").value, phone: $("wPhone").value, amountDue: $("wAmt").value || null,
+      ironingPieces: Number($("wIron").value) || 0, express: $("wExp").checked, notes: $("wNotes").value }) });
+    $("walkin").reset();
+    $("wMsg").innerHTML = `<div class="msg ok">Created ${esc(o.code)}. Give this code to the customer.</div>`;
+    await load();
+  } catch (err) { $("wMsg").innerHTML = `<div class="msg err">${esc(err.message)}</div>`; }
+};
+$("q").oninput = render; $("f").onchange = render;
+
+(async () => {
+  try { CFG = await (await fetch("/api/config")).json(); }
+  catch {
+    document.querySelector("main").innerHTML = `<div class="card"><h2 style="margin-top:0">The app server isn't running</h2>
+      <p>Double-click <strong>start.bat</strong> in the Laundromat folder, then open
+      <a href="http://localhost:3000/admin.html">http://localhost:3000/admin.html</a>.</p></div>`;
+    return;
+  }
+  if (CFG.demo) $("demo").classList.remove("hidden");
+  if (PIN) load().catch(() => {});
+  setInterval(() => { if (PIN && !document.hidden) load().catch(() => {}); }, 30000);
+})();
+</script>
+</body>
+</html>

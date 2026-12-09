@@ -1,0 +1,11 @@
+{
+  "name": "wash-press-and-fold-laundromat",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Drop-off laundromat website + Mobile Money payment app (Ghana)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": { "node": ">=18" }
+}
