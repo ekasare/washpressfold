@@ -57,3 +57,8 @@ Payments are verified on the server (amount, currency GHS and status) before an 
 ## Next steps worth adding
 - SMS "your clothes are ready" via an SMS provider such as Hubtel or Arkesel
 - Move from the JSON file to a database (SQLite/Postgres) once you have many orders a day
+
+## Photo credit
+`public/img/washer-folded.jpg`: "White Washing Machine with Beige Towels" by Lisa Anna on Pexels
+(https://www.pexels.com/photo/white-washing-machine-with-beige-towels-19846385/), free under the Pexels License.
+Replace it with a photo of your own shop's machines when you have one (keep the same file name).

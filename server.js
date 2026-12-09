@@ -381,7 +381,7 @@ async function api(req, res, url) {
 // ---------- static ----------
 const TYPES = {
   ".html": "text/html; charset=utf-8", ".css": "text/css", ".js": "text/javascript",
-  ".svg": "image/svg+xml", ".png": "image/png", ".json": "application/json",
+  ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".json": "application/json",
   ".webmanifest": "application/manifest+json", ".ico": "image/x-icon",
 };
 function serveStatic(req, res, url) {
